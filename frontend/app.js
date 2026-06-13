@@ -1,6 +1,6 @@
 const { createApp, ref, onMounted, computed } = Vue;
 
-const API_BASE = 'http://localhost:3001/api';
+const API_BASE = 'http://localhost:3108/api';
 
 createApp({
   setup() {
@@ -15,6 +15,13 @@ createApp({
     const dreams = ref([]);
     const randomDream = ref(null);
     const monthlyStats = ref({ count: 0, avgLucidity: 0 });
+    const collages = ref([]);
+
+    const collageMode = ref(false);
+    const selectedFragments = ref([]);
+    const newCollageTitle = ref('');
+    const showCollageModal = ref(false);
+    const expandedCollageId = ref(null);
 
     const now = new Date();
     const selectedYear = ref(now.getFullYear());
@@ -188,9 +195,105 @@ createApp({
       }
     }
 
+    async function fetchCollages() {
+      try {
+        const data = await apiRequest('/collages');
+        collages.value = data;
+      } catch (e) {
+        console.error('获取拼贴卡列表失败', e);
+      }
+    }
+
+    function toggleCollageMode() {
+      collageMode.value = !collageMode.value;
+      if (!collageMode.value) {
+        selectedFragments.value = [];
+      }
+    }
+
+    function toggleFragment(dream, content) {
+      const fragId = `${dream.id}-${content}`;
+      const existingIndex = selectedFragments.value.findIndex(f => f.fragId === fragId);
+
+      if (existingIndex !== -1) {
+        selectedFragments.value.splice(existingIndex, 1);
+      } else {
+        selectedFragments.value.push({
+          fragId,
+          dreamId: dream.id,
+          dreamDate: dream.date,
+          content: content
+        });
+      }
+    }
+
+    function isFragmentSelected(dreamId, content) {
+      return selectedFragments.value.some(f => f.fragId === `${dreamId}-${content}`);
+    }
+
+    function openCollageModal() {
+      if (selectedFragments.value.length === 0) {
+        alert('请先选择至少一个梦境片段');
+        return;
+      }
+      newCollageTitle.value = '';
+      showCollageModal.value = true;
+    }
+
+    function closeCollageModal() {
+      showCollageModal.value = false;
+    }
+
+    async function saveCollage() {
+      if (!newCollageTitle.value.trim()) {
+        alert('请输入拼贴卡标题');
+        return;
+      }
+
+      try {
+        await apiRequest('/collages', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: newCollageTitle.value.trim(),
+            fragments: selectedFragments.value.map(f => ({
+              dreamId: f.dreamId,
+              content: f.content
+            }))
+          })
+        });
+
+        closeCollageModal();
+        toggleCollageMode();
+        fetchCollages();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function deleteCollage(collageId) {
+      if (!confirm('确定要删除这张拼贴卡吗？')) return;
+      try {
+        await apiRequest(`/collages/${collageId}`, {
+          method: 'DELETE'
+        });
+        fetchCollages();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    function toggleExpandCollage(collageId) {
+      expandedCollageId.value = expandedCollageId.value === collageId ? null : collageId;
+    }
+
+    function splitIntoSentences(content) {
+      return content.split(/[。！？.!?]+/).filter(s => s.trim().length > 0);
+    }
+
     function loadData() {
       fetchDreams();
       fetchMonthlyStats();
+      fetchCollages();
     }
 
     function createWhiteNoise() {
@@ -276,7 +379,22 @@ createApp({
       selectedYear,
       selectedMonth,
       yearOptions,
-      onMonthChange
+      onMonthChange,
+      collages,
+      collageMode,
+      selectedFragments,
+      newCollageTitle,
+      showCollageModal,
+      expandedCollageId,
+      toggleCollageMode,
+      toggleFragment,
+      isFragmentSelected,
+      openCollageModal,
+      closeCollageModal,
+      saveCollage,
+      deleteCollage,
+      toggleExpandCollage,
+      splitIntoSentences
     };
   }
 }).mount('#app');

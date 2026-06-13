@@ -6,12 +6,13 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
 const app = express();
-const PORT = 3001;
+const PORT = 3108;
 const JWT_SECRET = 'dream-secret-key-2024';
 
 const DATA_DIR = path.join(__dirname, 'data');
 const DREAMS_FILE = path.join(DATA_DIR, 'dreams.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const COLLAGES_FILE = path.join(DATA_DIR, 'collages.json');
 
 app.use(cors());
 app.use(express.json());
@@ -102,8 +103,15 @@ function initDreams() {
   }
 }
 
+function initCollages() {
+  if (!fs.existsSync(COLLAGES_FILE)) {
+    writeJSON(COLLAGES_FILE, []);
+  }
+}
+
 initUsers();
 initDreams();
+initCollages();
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
@@ -192,6 +200,71 @@ app.get('/api/stats/monthly', authenticateToken, (req, res) => {
     count,
     avgLucidity: parseFloat(avgLucidity)
   });
+});
+
+app.get('/api/collages', authenticateToken, (req, res) => {
+  const collages = readJSON(COLLAGES_FILE).filter(c => c.userId === req.user.id);
+  res.json(collages.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+});
+
+app.post('/api/collages', authenticateToken, (req, res) => {
+  const { title, fragments } = req.body;
+  if (!title || !fragments || !Array.isArray(fragments) || fragments.length === 0) {
+    return res.status(400).json({ error: '标题和至少一个片段必填' });
+  }
+
+  const collages = readJSON(COLLAGES_FILE);
+  const dreams = readJSON(DREAMS_FILE);
+
+  const sourceDreams = [];
+  const seenDreamIds = new Set();
+  for (const frag of fragments) {
+    if (!frag.dreamId || !frag.content) {
+      return res.status(400).json({ error: '每个片段必须包含 dreamId 和 content' });
+    }
+    const dream = dreams.find(d => d.id === frag.dreamId && d.userId === req.user.id);
+    if (!dream) {
+      return res.status(400).json({ error: `片段引用的梦境 ${frag.dreamId} 不存在` });
+    }
+    if (!seenDreamIds.has(dream.id)) {
+      sourceDreams.push({
+        id: dream.id,
+        date: dream.date,
+        preview: dream.content.substring(0, 30) + (dream.content.length > 30 ? '...' : '')
+      });
+      seenDreamIds.add(dream.id);
+    }
+  }
+
+  const newCollage = {
+    id: collages.length > 0 ? Math.max(...collages.map(c => c.id)) + 1 : 1,
+    userId: req.user.id,
+    title,
+    fragments: fragments.map(f => ({
+      dreamId: f.dreamId,
+      content: f.content
+    })),
+    sourceDreams,
+    createdAt: new Date().toISOString()
+  };
+
+  collages.push(newCollage);
+  writeJSON(COLLAGES_FILE, collages);
+  res.status(201).json(newCollage);
+});
+
+app.delete('/api/collages/:id', authenticateToken, (req, res) => {
+  const collageId = parseInt(req.params.id);
+  const collages = readJSON(COLLAGES_FILE);
+  const index = collages.findIndex(c => c.id === collageId && c.userId === req.user.id);
+
+  if (index === -1) {
+    return res.status(404).json({ error: '拼贴卡不存在' });
+  }
+
+  collages.splice(index, 1);
+  writeJSON(COLLAGES_FILE, collages);
+  res.json({ success: true });
 });
 
 app.listen(PORT, () => {

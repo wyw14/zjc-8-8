@@ -37,6 +37,9 @@
           <button class="btn-icon" @click="toggleWhiteNoise" :class="{ active: isPlaying }">
             {{ isPlaying ? '🔊 白噪音开' : '🔇 白噪音关' }}
           </button>
+          <button class="btn-icon" @click="toggleCollageMode" :class="{ active: collageMode }">
+            {{ collageMode ? '✂️ 退出拼贴' : '🎨 开始拼贴' }}
+          </button>
           <span class="username">欢迎, {{ user.username }}</span>
           <button class="btn-outline" @click="handleLogout">退出</button>
         </div>
@@ -113,18 +116,110 @@
           </div>
         </div>
 
+        <div v-if="collageMode" class="card collage-mode-bar">
+          <div class="collage-mode-info">
+            <span class="collage-mode-title">🎨 拼贴模式</span>
+            <span class="collage-mode-count">已选择 {{ selectedFragments.length }} 个片段</span>
+          </div>
+          <div class="collage-mode-actions">
+            <button class="btn-outline" @click="toggleCollageMode">取消</button>
+            <button class="btn-primary btn-small" @click="openCollageModal" :disabled="selectedFragments.length === 0">
+              创建拼贴卡
+            </button>
+          </div>
+        </div>
+
         <div class="card">
-          <h2>📚 梦境列表</h2>
+          <h2>🖼️ 灵感拼贴卡</h2>
+          <div v-if="collages.length === 0" class="empty-dream">还没有拼贴卡，点击上方"开始拼贴"创建第一张吧</div>
+          <div v-else class="collage-list">
+            <div v-for="collage in collages" :key="collage.id" class="collage-card">
+              <div class="collage-card-header" @click="toggleExpandCollage(collage.id)">
+                <div class="collage-card-title">
+                  <span class="collage-expand-icon">{{ expandedCollageId === collage.id ? '▼' : '▶' }}</span>
+                  <span>{{ collage.title }}</span>
+                </div>
+                <div class="collage-card-meta">
+                  <span class="collage-date">{{ new Date(collage.createdAt).toLocaleDateString('zh-CN') }}</span>
+                  <span class="collage-frag-count">{{ collage.fragments.length }} 个片段</span>
+                  <button class="btn-icon btn-danger-small" @click.stop="deleteCollage(collage.id)">删除</button>
+                </div>
+              </div>
+              <div v-if="expandedCollageId === collage.id" class="collage-card-body">
+                <div class="collage-fragments">
+                  <div v-for="(frag, idx) in collage.fragments" :key="idx" class="collage-fragment">
+                    <span class="frag-index">{{ idx + 1 }}</span>
+                    <span class="frag-content">"{{ frag.content }}"</span>
+                  </div>
+                </div>
+                <div class="collage-sources">
+                  <div class="collage-sources-title">📎 引用的原始梦境：</div>
+                  <div class="collage-source-list">
+                    <div v-for="src in collage.sourceDreams" :key="src.id" class="collage-source-item">
+                      <span class="source-date">[{{ src.date }}]</span>
+                      <span class="source-preview">{{ src.preview }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-header">
+            <h2>📚 梦境列表</h2>
+            <span v-if="collageMode" class="hint-tag">点击句子选择片段</span>
+          </div>
           <div v-if="dreams.length === 0" class="empty-dream">还没有记录梦境</div>
           <div v-else class="dream-list">
-            <div v-for="dream in dreams" :key="dream.id" class="dream-item">
+            <div v-for="dream in dreams" :key="dream.id" class="dream-item" :class="{ 'dream-item-collage': collageMode }">
               <div class="dream-header">
                 <span class="dream-date">{{ dream.date }}</span>
                 <span class="dream-lucidity">
                   <span v-for="n in 5" :key="n" class="star">{{ n <= dream.lucidity ? '★' : '☆' }}</span>
                 </span>
               </div>
-              <div class="dream-text">{{ dream.content }}</div>
+              <div v-if="!collageMode" class="dream-text">{{ dream.content }}</div>
+              <div v-else class="dream-fragments">
+                <span
+                  v-for="(sentence, sIdx) in splitIntoSentences(dream.content)"
+                  :key="sIdx"
+                  class="dream-fragment-chip"
+                  :class="{ selected: isFragmentSelected(dream.id, sentence) }"
+                  @click="toggleFragment(dream, sentence)"
+                >
+                  {{ sentence }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="showCollageModal" class="modal-overlay" @click.self="closeCollageModal">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h3>🎨 创建灵感拼贴卡</h3>
+              <button class="btn-icon" @click="closeCollageModal">✕</button>
+            </div>
+            <div class="modal-body">
+              <div class="form-group">
+                <label>拼贴卡标题</label>
+                <input v-model="newCollageTitle" type="text" placeholder="给这张拼贴卡起个名字...">
+              </div>
+              <div class="form-group">
+                <label>已选片段 ({{ selectedFragments.length }})</label>
+                <div class="selected-fragments-preview">
+                  <div v-for="(frag, idx) in selectedFragments" :key="idx" class="selected-fragment-item">
+                    <span class="frag-tag">来自 {{ frag.dreamDate }}</span>
+                    <span class="frag-text">"{{ frag.content }}"</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn-outline" @click="closeCollageModal">取消</button>
+              <button class="btn-primary" @click="saveCollage">保存拼贴卡</button>
             </div>
           </div>
         </div>
