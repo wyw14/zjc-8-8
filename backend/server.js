@@ -207,6 +207,14 @@ app.get('/api/collages', authenticateToken, (req, res) => {
   res.json(collages.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
 });
 
+function validateFragmentContent(fragmentContent, dreamContent) {
+  if (!fragmentContent || !dreamContent) return false;
+  const trimmedFrag = fragmentContent.trim();
+  const trimmedDream = dreamContent.trim();
+  if (trimmedFrag.length === 0) return false;
+  return trimmedDream.includes(trimmedFrag);
+}
+
 app.post('/api/collages', authenticateToken, (req, res) => {
   const { title, fragments } = req.body;
   if (!title || !fragments || !Array.isArray(fragments) || fragments.length === 0) {
@@ -218,14 +226,27 @@ app.post('/api/collages', authenticateToken, (req, res) => {
 
   const sourceDreams = [];
   const seenDreamIds = new Set();
-  for (const frag of fragments) {
+  const validationErrors = [];
+
+  for (let i = 0; i < fragments.length; i++) {
+    const frag = fragments[i];
+    const fragIndex = i + 1;
+
     if (!frag.dreamId || !frag.content) {
-      return res.status(400).json({ error: '每个片段必须包含 dreamId 和 content' });
+      return res.status(400).json({ error: `第 ${fragIndex} 个片段必须包含 dreamId 和 content` });
     }
+
     const dream = dreams.find(d => d.id === frag.dreamId && d.userId === req.user.id);
     if (!dream) {
-      return res.status(400).json({ error: `片段引用的梦境 ${frag.dreamId} 不存在` });
+      validationErrors.push(`第 ${fragIndex} 个片段引用的梦境 ${frag.dreamId} 不存在`);
+      continue;
     }
+
+    if (!validateFragmentContent(frag.content, dream.content)) {
+      validationErrors.push(`第 ${fragIndex} 个片段内容与梦境 ${dream.id} 不匹配，片段内容不是该梦境的有效部分`);
+      continue;
+    }
+
     if (!seenDreamIds.has(dream.id)) {
       sourceDreams.push({
         id: dream.id,
@@ -234,6 +255,13 @@ app.post('/api/collages', authenticateToken, (req, res) => {
       });
       seenDreamIds.add(dream.id);
     }
+  }
+
+  if (validationErrors.length > 0) {
+    return res.status(400).json({
+      error: '片段校验失败',
+      details: validationErrors
+    });
   }
 
   const newCollage = {

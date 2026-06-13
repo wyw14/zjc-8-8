@@ -94,7 +94,11 @@ createApp({
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || '请求失败');
+        const error = new Error(data.error || '请求失败');
+        if (data.details) {
+          error.details = data.details;
+        }
+        throw error;
       }
       return data;
     }
@@ -244,9 +248,44 @@ createApp({
       showCollageModal.value = false;
     }
 
+    function validateFragmentsLocally() {
+      const errors = [];
+      for (let i = 0; i < selectedFragments.value.length; i++) {
+        const frag = selectedFragments.value[i];
+        const dream = dreams.value.find(d => d.id === frag.dreamId);
+        if (!dream) {
+          errors.push(`第 ${i + 1} 个片段引用的梦境不存在`);
+          continue;
+        }
+        const trimmedFrag = (frag.content || '').trim();
+        if (!trimmedFrag) {
+          errors.push(`第 ${i + 1} 个片段内容为空`);
+          continue;
+        }
+        if (!dream.content.includes(trimmedFrag)) {
+          errors.push(`第 ${i + 1} 个片段内容与梦境不匹配`);
+        }
+      }
+      return errors;
+    }
+
+    function showValidationErrors(message, details) {
+      let fullMessage = message;
+      if (details && details.length > 0) {
+        fullMessage += '\n\n详细信息：\n' + details.map((d, i) => `${i + 1}. ${d}`).join('\n');
+      }
+      alert(fullMessage);
+    }
+
     async function saveCollage() {
       if (!newCollageTitle.value.trim()) {
         alert('请输入拼贴卡标题');
+        return;
+      }
+
+      const localErrors = validateFragmentsLocally();
+      if (localErrors.length > 0) {
+        showValidationErrors('本地校验未通过', localErrors);
         return;
       }
 
@@ -266,7 +305,11 @@ createApp({
         toggleCollageMode();
         fetchCollages();
       } catch (e) {
-        alert(e.message);
+        if (e.details) {
+          showValidationErrors(e.message, e.details);
+        } else {
+          alert(e.message);
+        }
       }
     }
 
